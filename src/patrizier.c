@@ -110,11 +110,12 @@ void psd_pstr_get(const PsdSave *s, size_t off, size_t bufsize,
     out[pos < outsz ? pos : outsz - 1] = '\0';
 }
 
-void psd_pstr_set(PsdSave *s, size_t off, size_t bufsize, size_t maxchars,
-                  const char *utf8)
+int psd_pstr_set(PsdSave *s, size_t off, size_t bufsize, size_t maxchars,
+                 const char *utf8)
 {
     uint8_t tmp[32];
     size_t n = 0, limit = bufsize - 1, i;
+    int replaced = 0;
     const unsigned char *p = (const unsigned char *)utf8;
 
     if (maxchars < limit) limit = maxchars;
@@ -125,7 +126,10 @@ void psd_pstr_set(PsdSave *s, size_t off, size_t bufsize, size_t maxchars,
         size_t need, k;
 
         if (*p < 0x80) {
-            tmp[n++] = cp_to_st(*p++);
+            cp = *p++;
+            tmp[n] = cp_to_st(cp);
+            if (tmp[n] == '?' && cp != '?') replaced++;
+            n++;
             continue;
         }
         /* Laenge der Folge aus dem Startbyte; ungueltiges Startbyte = 1 */
@@ -140,12 +144,15 @@ void psd_pstr_set(PsdSave *s, size_t off, size_t bufsize, size_t maxchars,
             if ((*p & 0xC0) != 0x80) { cp = 0x3F; break; }
             cp = (cp << 6) | (uint32_t)(*p++ & 0x3F);
         }
-        tmp[n++] = cp_to_st(cp);         /* nicht darstellbar -> '?' */
+        tmp[n] = cp_to_st(cp);           /* nicht darstellbar -> '?' */
+        if (tmp[n] == '?') replaced++;   /* hier nie ein echtes '?' */
+        n++;
     }
 
     s->data[off] = (uint8_t)n;
     for (i = 0; i < n; i++) s->data[off + 1 + i] = tmp[i];
     for (i = n; i < bufsize - 1; i++) s->data[off + 1 + i] = 0;
+    return replaced;
 }
 
 /* ------------------------------------------------------------------ */
@@ -183,16 +190,54 @@ int psd_load(PsdSave *s, const char *path, char *err, size_t errlen)
     return 0;
 }
 
+/* Name der Zwischendatei: Endung durch ".$$$" ersetzen (bzw. anhaengen).
+ * So bleibt der Name auch unter TOS im 8.3-Format gueltig. */
+static int temp_name(const char *path, char *out, size_t outsz)
+{
+    const char *dot = strrchr(path, '.');
+    const char *sep1 = strrchr(path, '/'), *sep2 = strrchr(path, '\\');
+    const char *sep = sep1 > sep2 ? sep1 : sep2;
+    size_t stem = (dot && (!sep || dot > sep)) ? (size_t)(dot - path) : strlen(path);
+
+    if (stem + 5 > outsz) return -1;
+    memcpy(out, path, stem);
+    strcpy(out + stem, ".$$$");
+    return 0;
+}
+
 int psd_save(const PsdSave *s, const char *path, char *err, size_t errlen)
 {
-    FILE *f = fopen(path, "wb");
+    char tmp[1024];
+    FILE *f;
+
+    if (temp_name(path, tmp, sizeof tmp) != 0) {
+        set_err(err, errlen, "Dateiname zu lang");
+        return -1;
+    }
+    f = fopen(tmp, "wb");
     if (!f) { set_err(err, errlen, "Datei kann nicht geschrieben werden"); return -1; }
     if (fwrite(s->data, 1, PSD_FILE_SIZE, f) != PSD_FILE_SIZE) {
         fclose(f);
+        remove(tmp);
         set_err(err, errlen, "Schreibfehler");
         return -2;
     }
-    if (fclose(f) != 0) { set_err(err, errlen, "Schreibfehler beim Schliessen"); return -3; }
+    if (fclose(f) != 0) {
+        remove(tmp);
+        set_err(err, errlen, "Schreibfehler beim Schliessen");
+        return -3;
+    }
+    /* POSIX ersetzt das Ziel atomar. TOS (Frename) kann kein vorhandenes
+     * Ziel ersetzen, dann erst loeschen; die Daten liegen da schon sicher
+     * vollstaendig in der Zwischendatei. */
+    if (rename(tmp, path) != 0) {
+        remove(path);
+        if (rename(tmp, path) != 0) {
+            set_err(err, errlen, "Umbenennen der Zwischendatei fehlgeschlagen "
+                                 "(Daten liegen in der .$$$-Datei)");
+            return -4;
+        }
+    }
     return 0;
 }
 
@@ -241,15 +286,15 @@ void psd_player_last(const PsdSave *s, int idx, char *out, size_t outsz)
                  out, outsz);
 }
 
-void psd_player_set_first(PsdSave *s, int idx, const char *utf8)
+int psd_player_set_first(PsdSave *s, int idx, const char *utf8)
 {
-    psd_pstr_set(s, player_off(idx), PSD_PLAYER_NAMEBUF,
+    return psd_pstr_set(s, player_off(idx), PSD_PLAYER_NAMEBUF,
                  PSD_PLAYER_NAMEBUF - 1, utf8);
 }
 
-void psd_player_set_last(PsdSave *s, int idx, const char *utf8)
+int psd_player_set_last(PsdSave *s, int idx, const char *utf8)
 {
-    psd_pstr_set(s, player_off(idx) + PSD_PLAYER_LAST, PSD_PLAYER_NAMEBUF,
+    return psd_pstr_set(s, player_off(idx) + PSD_PLAYER_LAST, PSD_PLAYER_NAMEBUF,
                  PSD_PLAYER_NAMEBUF - 1, utf8);
 }
 
@@ -258,11 +303,9 @@ int32_t psd_kontor_get(const PsdSave *s)
     return (int32_t)psd_get32(s, PSD_KONTOR_OFF);
 }
 
-int psd_kontor_set(PsdSave *s, int32_t v)
+void psd_kontor_set(PsdSave *s, int32_t v)
 {
-    if (v < PSD_KONTOR_MIN || v > PSD_KONTOR_MAX) return -1;
     psd_put32(s, PSD_KONTOR_OFF, (uint32_t)v);
-    return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -310,9 +353,9 @@ void psd_ship_name(const PsdSave *s, int ship, char *out, size_t outsz)
     psd_pstr_get(s, ship_off(ship), PSD_SHIP_NAMEBUF, out, outsz);
 }
 
-void psd_ship_set_name(PsdSave *s, int ship, const char *utf8)
+int psd_ship_set_name(PsdSave *s, int ship, const char *utf8)
 {
-    psd_pstr_set(s, ship_off(ship), PSD_SHIP_NAMEBUF, PSD_SHIP_MAXNAME, utf8);
+    return psd_pstr_set(s, ship_off(ship), PSD_SHIP_NAMEBUF, PSD_SHIP_MAXNAME, utf8);
 }
 
 int psd_ship_in_use(const PsdSave *s, int ship)

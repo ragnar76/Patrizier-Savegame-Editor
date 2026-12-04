@@ -84,6 +84,35 @@ static GtkWidget *make_label(const char *text)
     return l;
 }
 
+/*
+ * Wert in ein Eingabefeld setzen, ohne ihn zu kappen: Liegt der geladene
+ * Wert ausserhalb [lo, hi], wird der Bereich bis zu diesem Wert erweitert.
+ * Sonst wuerde die Anzeige einen falschen Wert zeigen.
+ */
+static void spin_show(GtkWidget *w, double v, double lo, double hi)
+{
+    GtkSpinButton *sp = GTK_SPIN_BUTTON(w);
+    gtk_spin_button_set_range(sp, v < lo ? v : lo, v > hi ? v : hi);
+    gtk_spin_button_set_value(sp, v);
+}
+
+/* Stadtname zu einem Index; ungueltige Indizes nicht auf 0..15 falten */
+static void city_label(App *a, unsigned idx, char *out, size_t outsz)
+{
+    if (idx < (unsigned)PSD_CITY_COUNT)
+        psd_city_name(&a->save, (int)idx, out, outsz);
+    else
+        g_snprintf(out, outsz, "? (%u)", idx);
+}
+
+/* Hinweis, wenn Zeichen nicht in den Atari-Zeichensatz passen */
+static void report_replaced(App *a, int n)
+{
+    if (n > 0)
+        set_status(a, "Hinweis: %d Zeichen gibt es im Atari-Zeichensatz nicht, "
+                      "sie wurden als \"?\" gespeichert.", n);
+}
+
 static void flush_focus_spin(App *a)
 {
     GtkWidget *f = gtk_window_get_focus(GTK_WINDOW(a->window));
@@ -103,8 +132,8 @@ static void fill_player_tab(App *a)
     gtk_entry_set_text(GTK_ENTRY(a->ent_first), buf);
     psd_player_last(&a->save, PSD_HUMAN_PLAYER, buf, sizeof buf);
     gtk_entry_set_text(GTK_ENTRY(a->ent_last), buf);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->spin_kontor),
-                              (double)psd_kontor_get(&a->save));
+    spin_show(a->spin_kontor, (double)psd_kontor_get(&a->save),
+              (double)PSD_KONTOR_UI_MIN, (double)PSD_KONTOR_UI_MAX);
     a->updating = FALSE;
 }
 
@@ -112,8 +141,8 @@ static void on_first_changed(GtkEditable *e, gpointer data)
 {
     App *a = data;
     if (a->updating || !a->loaded) return;
-    psd_player_set_first(&a->save, PSD_HUMAN_PLAYER,
-                         gtk_entry_get_text(GTK_ENTRY(e)));
+    report_replaced(a, psd_player_set_first(&a->save, PSD_HUMAN_PLAYER,
+                                            gtk_entry_get_text(GTK_ENTRY(e))));
     set_dirty(a, TRUE);
 }
 
@@ -121,8 +150,8 @@ static void on_last_changed(GtkEditable *e, gpointer data)
 {
     App *a = data;
     if (a->updating || !a->loaded) return;
-    psd_player_set_last(&a->save, PSD_HUMAN_PLAYER,
-                        gtk_entry_get_text(GTK_ENTRY(e)));
+    report_replaced(a, psd_player_set_last(&a->save, PSD_HUMAN_PLAYER,
+                                           gtk_entry_get_text(GTK_ENTRY(e))));
     set_dirty(a, TRUE);
 }
 
@@ -146,7 +175,7 @@ static GtkWidget *build_player_tab(App *a)
     a->ent_last  = gtk_entry_new();
     gtk_entry_set_max_length(GTK_ENTRY(a->ent_first), PSD_PLAYER_NAMEBUF - 1);
     gtk_entry_set_max_length(GTK_ENTRY(a->ent_last),  PSD_PLAYER_NAMEBUF - 1);
-    a->spin_kontor = make_spin((double)PSD_KONTOR_MIN, (double)PSD_KONTOR_MAX);
+    a->spin_kontor = make_spin((double)PSD_KONTOR_UI_MIN, (double)PSD_KONTOR_UI_MAX);
 
     gtk_grid_attach(GTK_GRID(grid), make_label("Vorname:"),  0, 0, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), a->ent_first,            1, 0, 1, 1);
@@ -174,7 +203,7 @@ static void ship_row_values(App *a, int idx, char *name, size_t nsz,
                             char *loc, size_t lsz)
 {
     psd_ship_name(&a->save, idx, name, nsz);
-    psd_city_name(&a->save, psd_ship_location(&a->save, idx) & 0x0F, loc, lsz);
+    city_label(a, psd_ship_location(&a->save, idx), loc, lsz);
 }
 
 static void rebuild_ship_list(App *a)
@@ -201,7 +230,10 @@ static void rebuild_ship_list(App *a)
         if (i == keep) { keep_it = it; have_keep = TRUE; }
     }
     a->updating = FALSE;
-    if (have_keep) gtk_tree_selection_select_iter(sel, &keep_it);
+    if (have_keep)
+        gtk_tree_selection_select_iter(sel, &keep_it);
+    else
+        a->cur_ship = -1;   /* nicht mehr sichtbar -> nicht mehr bearbeitbar */
 }
 
 static void update_ship_row(App *a)
@@ -256,20 +288,18 @@ static void fill_ship_detail(App *a)
     a->updating = TRUE;
     psd_ship_name(&a->save, s, name, sizeof name);
     gtk_entry_set_text(GTK_ENTRY(a->ent_sname), name);
-    psd_city_name(&a->save, psd_ship_location(&a->save, s) & 0x0F, loc, sizeof loc);
-    psd_city_name(&a->save, psd_ship_destination(&a->save, s) & 0x0F, dst, sizeof dst);
+    city_label(a, psd_ship_location(&a->save, s), loc, sizeof loc);
+    city_label(a, psd_ship_destination(&a->save, s), dst, sizeof dst);
     t = g_strdup_printf("Schiff Nr. %d \xE2\x80\x93 Standort: %s, Ziel: %s", s, loc, dst);
     gtk_label_set_text(GTK_LABEL(a->lbl_pos), t);
     g_free(t);
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->spin_cash),
-                              (double)psd_ship_cash_get(&a->save, s));
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->spin_cap),
-                              (double)psd_ship_capacity(&a->save, s));
-    gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->spin_cond),
-                              (double)psd_ship_condition(&a->save, s));
+    spin_show(a->spin_cash, (double)psd_ship_cash_get(&a->save, s),
+              0, (double)PSD_CASH_UI_MAX);
+    spin_show(a->spin_cap, (double)psd_ship_capacity(&a->save, s), 0, 999);
+    spin_show(a->spin_cond, (double)psd_ship_condition(&a->save, s), 0, 255);
     for (g = 0; g < PSD_GOODS_COUNT; g++)
-        gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->spin_goods[g]),
-                                  (double)psd_ship_good_get(&a->save, s, g));
+        spin_show(a->spin_goods[g], (double)psd_ship_good_get(&a->save, s, g),
+                  0, PSD_WORD_MAX);
     a->updating = FALSE;
     update_load_sum(a);
 }
@@ -305,7 +335,8 @@ static void on_sname_changed(GtkEditable *e, gpointer data)
 {
     App *a = data;
     if (a->updating || a->cur_ship < 0) return;
-    psd_ship_set_name(&a->save, a->cur_ship, gtk_entry_get_text(GTK_ENTRY(e)));
+    report_replaced(a, psd_ship_set_name(&a->save, a->cur_ship,
+                                         gtk_entry_get_text(GTK_ENTRY(e))));
     update_ship_row(a);
     set_dirty(a, TRUE);
 }
@@ -314,8 +345,11 @@ static void on_cash_changed(GtkSpinButton *s, gpointer data)
 {
     App *a = data;
     if (a->updating || a->cur_ship < 0) return;
-    psd_ship_cash_set(&a->save, a->cur_ship,
-                      (uint32_t)gtk_spin_button_get_value_as_int(s));
+    if (psd_ship_cash_set(&a->save, a->cur_ship,
+                          (uint32_t)gtk_spin_button_get_value_as_int(s)) != 0) {
+        set_status(a, "Bargeld au\xC3\x9F" "erhalb des g\xC3\xBC" "ltigen Bereichs, nicht \xC3\xBC" "bernommen.");
+        return;
+    }
     set_dirty(a, TRUE);
 }
 
@@ -345,8 +379,12 @@ static void on_ship_good_changed(GtkSpinButton *s, gpointer data)
     App *a = g_object_get_data(G_OBJECT(s), "app");
     int g = GPOINTER_TO_INT(data);
     if (a->updating || a->cur_ship < 0) return;
-    psd_ship_good_set(&a->save, a->cur_ship, g,
-                      (uint16_t)gtk_spin_button_get_value_as_int(s));
+    if (psd_ship_good_set(&a->save, a->cur_ship, g,
+                          (uint16_t)gtk_spin_button_get_value_as_int(s)) != 0) {
+        set_status(a, "Menge \xC3\xBC" "ber %d wird nicht \xC3\xBC" "bernommen "
+                      "(das Spiel rechnet mit Vorzeichen).", PSD_WORD_MAX);
+        return;
+    }
     update_load_sum(a);
     set_dirty(a, TRUE);
 }
@@ -398,7 +436,7 @@ static GtkWidget *build_ship_tab(App *a)
     a->lbl_pos   = make_label("");
     a->ent_sname = gtk_entry_new();
     gtk_entry_set_max_length(GTK_ENTRY(a->ent_sname), PSD_SHIP_MAXNAME);
-    a->spin_cash = make_spin(0, (double)PSD_CASH_MAX);
+    a->spin_cash = make_spin(0, (double)PSD_CASH_UI_MAX);
     a->spin_cap  = make_spin(0, 999);
     a->spin_cond = make_spin(0, 255);
 
@@ -465,8 +503,9 @@ static void fill_city_tab(App *a)
     gtk_label_set_text(GTK_LABEL(a->lbl_guild), t);
     g_free(t);
     for (g = 0; g < PSD_GOODS_COUNT; g++)
-        gtk_spin_button_set_value(GTK_SPIN_BUTTON(a->spin_stock[g]),
-                                  (double)psd_city_stock_get(&a->save, a->cur_city, g));
+        spin_show(a->spin_stock[g],
+                  (double)psd_city_stock_get(&a->save, a->cur_city, g),
+                  0, PSD_WORD_MAX);
     a->updating = FALSE;
 }
 
@@ -484,8 +523,12 @@ static void on_stock_changed(GtkSpinButton *s, gpointer data)
     App *a = g_object_get_data(G_OBJECT(s), "app");
     int g = GPOINTER_TO_INT(data);
     if (a->updating || !a->loaded) return;
-    psd_city_stock_set(&a->save, a->cur_city, g,
-                       (uint16_t)gtk_spin_button_get_value_as_int(s));
+    if (psd_city_stock_set(&a->save, a->cur_city, g,
+                           (uint16_t)gtk_spin_button_get_value_as_int(s)) != 0) {
+        set_status(a, "Menge \xC3\xBC" "ber %d wird nicht \xC3\xBC" "bernommen "
+                      "(das Spiel rechnet mit Vorzeichen).", PSD_WORD_MAX);
+        return;
+    }
     set_dirty(a, TRUE);
 }
 

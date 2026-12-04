@@ -67,10 +67,16 @@
  * (mulsw/cmpw/asrw). Werte ueber 32767 waeren fuer das Spiel negativ. */
 #define PSD_WORD_MAX       32767
 
-/* Grenzen, die wir dem Benutzer erlauben (Anzeige im Spiel ist begrenzt) */
-#define PSD_CASH_MAX       9999999L
-#define PSD_KONTOR_MIN     (-9999999L)
-#define PSD_KONTOR_MAX     9999999L
+/* Feldgrenzen: Das Spiel rechnet Geld als 32 Bit mit Vorzeichen
+ * (Division in 0x3e720). Der Kern lehnt nur Werte ausserhalb davon ab. */
+#define PSD_CASH_MAX       0x7FFFFFFFL
+
+/* Grenzen fuer die Eingabe in der Oberflaeche (die Anzeige im Spiel
+ * schafft 7 Stellen). Liegt ein geladener Wert darueber, erweitert die
+ * Oberflaeche den Bereich bis zu diesem Wert, damit nichts gekappt wird. */
+#define PSD_CASH_UI_MAX    9999999L
+#define PSD_KONTOR_UI_MIN  (-9999999L)
+#define PSD_KONTOR_UI_MAX  9999999L
 
 typedef struct {
     uint8_t data[PSD_FILE_SIZE];
@@ -87,7 +93,12 @@ extern const char *const psd_good_names[PSD_GOODS_COUNT];
 int psd_load(PsdSave *s, const char *path, char *err, size_t errlen);
 int psd_save(const PsdSave *s, const char *path, char *err, size_t errlen);
 
-/* Legt "<path>.bak" an, falls dieses noch nicht existiert. 0 = ok/vorhanden */
+/* psd_save schreibt zuerst "<path>.tmp" und benennt die Datei erst nach
+ * erfolgreichem Schreiben um. Ein Fehler zerstoert so nie den alten Stand. */
+
+/* Legt "<path>.bak" an, falls dieses noch nicht existiert. Die .bak haelt
+ * also bewusst den Originalzustand vor der ersten Bearbeitung fest.
+ * 0 = ok/vorhanden */
 int psd_make_backup(const char *path);
 
 /* ------------------------------------------------------------------ */
@@ -106,9 +117,11 @@ void     psd_put32(PsdSave *s, size_t off, uint32_t v);
 void psd_pstr_get(const PsdSave *s, size_t off, size_t bufsize,
                   char *out, size_t outsz);
 /* Schreibt Laengenbyte + Zeichen und fuellt den Rest des Puffers mit 0.
- * Kuerzt auf maxchars bzw. bufsize-1 Zeichen. */
-void psd_pstr_set(PsdSave *s, size_t off, size_t bufsize, size_t maxchars,
-                  const char *utf8);
+ * Kuerzt auf maxchars bzw. bufsize-1 Zeichen. Zeichen, die es im
+ * Atari-Zeichensatz nicht gibt, werden zu '?'. Rueckgabe: Anzahl dieser
+ * ersetzten Zeichen (0 = alles exakt uebernommen). */
+int psd_pstr_set(PsdSave *s, size_t off, size_t bufsize, size_t maxchars,
+                 const char *utf8);
 
 /* ------------------------------------------------------------------ */
 /* Spieler                                                             */
@@ -116,11 +129,12 @@ void psd_pstr_set(PsdSave *s, size_t off, size_t bufsize, size_t maxchars,
 
 void psd_player_first(const PsdSave *s, int idx, char *out, size_t outsz);
 void psd_player_last (const PsdSave *s, int idx, char *out, size_t outsz);
-void psd_player_set_first(PsdSave *s, int idx, const char *utf8);
-void psd_player_set_last (PsdSave *s, int idx, const char *utf8);
+/* Rueckgabe wie psd_pstr_set: Anzahl ersetzter Zeichen */
+int  psd_player_set_first(PsdSave *s, int idx, const char *utf8);
+int  psd_player_set_last (PsdSave *s, int idx, const char *utf8);
 
 int32_t psd_kontor_get(const PsdSave *s);
-int     psd_kontor_set(PsdSave *s, int32_t v);   /* 0 ok, -1 ausserhalb */
+void    psd_kontor_set(PsdSave *s, int32_t v);   /* ganzer int32-Bereich */
 
 /* ------------------------------------------------------------------ */
 /* Staedte                                                             */
@@ -136,7 +150,7 @@ int      psd_city_stock_set(PsdSave *s, int city, int good, uint16_t v); /* 0 ok
 /* ------------------------------------------------------------------ */
 
 void     psd_ship_name(const PsdSave *s, int ship, char *out, size_t outsz);
-void     psd_ship_set_name(PsdSave *s, int ship, const char *utf8);
+int      psd_ship_set_name(PsdSave *s, int ship, const char *utf8); /* ersetzte Zeichen */
 int      psd_ship_in_use(const PsdSave *s, int ship); /* Kapazitaet > 0 */
 
 uint16_t psd_ship_capacity(const PsdSave *s, int ship);
@@ -147,7 +161,7 @@ uint16_t psd_ship_location(const PsdSave *s, int ship);
 uint16_t psd_ship_destination(const PsdSave *s, int ship);
 
 uint32_t psd_ship_cash_get(const PsdSave *s, int ship);
-int      psd_ship_cash_set(PsdSave *s, int ship, uint32_t v); /* 0 ok, -1 */
+int      psd_ship_cash_set(PsdSave *s, int ship, uint32_t v); /* 0 ok, -1 > PSD_CASH_MAX */
 
 uint16_t psd_ship_good_get(const PsdSave *s, int ship, int good);
 int      psd_ship_good_set(PsdSave *s, int ship, int good, uint16_t v); /* 0 ok, -1 > PSD_WORD_MAX */

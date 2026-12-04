@@ -55,6 +55,37 @@ static void synthetic_tests(void)
     psd_put16(&z, so + PSD_SHIP_CREWREF_OFF, 0xFFFF);
     psd_ship_space(&z, 3, &sp);
     CHECK(sp.crew_extra == 1);
+
+    /* Ersetzte Zeichen werden gezaehlt, ein echtes '?' nicht */
+    CHECK(psd_pstr_set(&z, 0, 12, 11, "Hallo?") == 0);
+    CHECK(psd_pstr_set(&z, 0, 12, 11, "\xE2\x82\xAC" "uro") == 1);   /* Euro */
+    CHECK(psd_pstr_set(&z, 0, 12, 11, "a\x01" "b") == 1);             /* Steuerz. */
+    CHECK(psd_pstr_set(&z, 0, 12, 11, "M\xC3\xBC" "ller") == 0);
+
+    /* Geld: ganzer positiver 32-Bit-Bereich, darueber nicht */
+    CHECK(psd_ship_cash_set(&z, 3, 12000000u) == 0);
+    CHECK(psd_ship_cash_get(&z, 3) == 12000000u);
+    CHECK(psd_ship_cash_set(&z, 3, 0x80000000u) == -1);
+    psd_kontor_set(&z, -20000000);
+    CHECK(psd_kontor_get(&z) == -20000000);
+
+    /* Speichern ueber Zwischendatei: auch ueber vorhandene Datei, ohne Reste */
+    {
+        static PsdSave r;
+        char err[128];
+        FILE *f;
+        const char *path = "test_rt.PSD";
+        psd_pstr_set(&z, PSD_CITY_BASE, PSD_CITY_NAMEBUF, 19, "L\xC3\xBC" "beck");
+        CHECK(psd_save(&z, path, err, sizeof err) == 0);
+        psd_ship_cash_set(&z, 3, 4711u);
+        CHECK(psd_save(&z, path, err, sizeof err) == 0);      /* ueberschreiben */
+        CHECK(psd_load(&r, path, err, sizeof err) == 0);
+        CHECK(memcmp(z.data, r.data, PSD_FILE_SIZE) == 0);
+        f = fopen("test_rt.$$$", "rb");
+        CHECK(f == NULL);
+        if (f) fclose(f);
+        remove(path);
+    }
 }
 
 int main(int argc, char **argv)
@@ -85,11 +116,12 @@ int main(int argc, char **argv)
     CHECK(psd_ship_good_get(&s, 53, 14) == 3);  /* Salz */
     CHECK(psd_ship_good_get(&s, 53, 13) == 9);  /* Wolle */
     CHECK(psd_ship_load_sum(&s, 53) == 48);
-    CHECK(psd_city_stock_get(&s, 12, 0) != 0 || 1);
-    /* Roundtrip: unveraendert speichern -> identisch */
-    CHECK(psd_save(&s, "/tmp/rt.psd", err, sizeof err) == 0);
-    CHECK(psd_load(&t, "/tmp/rt.psd", err, sizeof err) == 0);
+    /* Roundtrip: unveraendert speichern -> identisch (Datei im aktuellen
+     * Verzeichnis, wird danach geloescht) */
+    CHECK(psd_save(&s, "test_rt.PSD", err, sizeof err) == 0);
+    CHECK(psd_load(&t, "test_rt.PSD", err, sizeof err) == 0);
     CHECK(memcmp(s.data, t.data, PSD_FILE_SIZE) == 0);
+    remove("test_rt.PSD");
     /* Schreibtest */
     psd_ship_cash_set(&t, 53, 1000000u);
     psd_kontor_set(&t, 5000);
@@ -100,7 +132,6 @@ int main(int argc, char **argv)
     CHECK(psd_kontor_get(&t) == 5000);
     psd_player_first(&t, PSD_HUMAN_PLAYER, buf, sizeof buf); CHECK(!strcmp(buf, "J\xC3\xBCrgen"));
     psd_ship_name(&t, 12, buf, sizeof buf); CHECK(!strcmp(buf, "ST\xC3\x84RKE"));
-    CHECK(psd_kontor_set(&t, 99999999) == -1);
     /* es duerfen sich nur erwartete Bytes geaendert haben */
     {
         int n = 0;
