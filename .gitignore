@@ -1,0 +1,17 @@
+# Nur lokal: Fremdbibliotheken/Dokumentation und Disassembly (urheberrechtlich geschuetzt)
+/libs/
+/disassembled/
+
+# Build-Ergebnisse
+/src/psdedit
+/src/test_core
+*.o
+*.prg
+*.PRG
+*.app
+*.APP
+
+# Spielstaende und Backups
+*.PSD
+*.psd
+*.bak
