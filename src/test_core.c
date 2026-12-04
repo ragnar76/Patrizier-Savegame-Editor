@@ -4,12 +4,70 @@
 #include <string.h>
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL: %s (Zeile %d)\n", #c, __LINE__); fails++; } } while (0)
+
+/* Tests, die keinen Spielstand brauchen */
+static void synthetic_tests(void)
+{
+    static PsdSave z;
+    PsdShipSpace sp;
+    char buf[64];
+    const size_t so = PSD_SHIP_BASE + 3u * PSD_SHIP_STRIDE;   /* Schiff 3 */
+
+    memset(z.data, 0, sizeof z.data);
+
+    /* UTF-8: abgeschnittene Folgen duerfen nicht ueber das Ende lesen */
+    psd_pstr_set(&z, 0, 12, 11, "AB\xF0\x9F");      CHECK(z.data[0] == 3);
+    psd_pstr_set(&z, 0, 12, 11, "\xE2\x82");        CHECK(z.data[0] == 1);
+    psd_pstr_set(&z, 0, 12, 11, "x\xC3");           CHECK(z.data[0] == 2);
+    psd_pstr_set(&z, 0, 12, 11, "\xF0\x9F\x98\x80" "a"); /* Emoji + a */
+    CHECK(z.data[0] == 2 && z.data[1] == '?' && z.data[2] == 'a');
+    psd_pstr_set(&z, 0, 12, 11, "\xC3\x9F\xC3\xA4"); /* sz, ae */
+    CHECK(z.data[0] == 2 && z.data[1] == 0x9E && z.data[2] == 0x84);
+    psd_pstr_get(&z, 0, 12, buf, sizeof buf);       CHECK(!strcmp(buf, "\xC3\x9F\xC3\xA4"));
+
+    /* 16-Bit-Grenzen (Spiel rechnet mit Vorzeichen) */
+    CHECK(psd_ship_good_set(&z, 3, 0, PSD_WORD_MAX) == 0);
+    CHECK(psd_ship_good_set(&z, 3, 0, PSD_WORD_MAX + 1) == -1);
+    CHECK(psd_ship_good_get(&z, 3, 0) == PSD_WORD_MAX);
+    CHECK(psd_city_stock_set(&z, 2, 5, 40000u) == -1);
+    CHECK(psd_city_stock_set(&z, 2, 5, 100) == 0);
+    psd_ship_good_set(&z, 3, 0, 0);
+
+    /* Laderaum-Formel: Kogge 48 Last, Besatzung 9, Referenz 75 (75/8 = 9) */
+    psd_put16(&z, so + PSD_SHIP_CAP_OFF, 48);
+    psd_put16(&z, so + PSD_SHIP_CREW_OFF, 9);
+    psd_put16(&z, so + PSD_SHIP_CREWREF_OFF, 75);
+    psd_ship_good_set(&z, 3, 14, 45);
+    psd_ship_space(&z, 3, &sp);
+    CHECK(sp.crew_extra == 0 && sp.goods == 45 && sp.free_space == 3);
+    /* 8 Mann mehr als noetig -> Zuschlag 8/8+1 = 2 */
+    psd_put16(&z, so + PSD_SHIP_CREW_OFF, 17);
+    psd_ship_space(&z, 3, &sp);
+    CHECK(sp.crew_extra == 2 && sp.free_space == 1);
+    /* Feld 0x20 und 0x32 belegen ebenfalls Laderaum */
+    psd_put16(&z, so + PSD_SHIP_RSV_OFF, 1);
+    psd_put16(&z, so + PSD_SHIP_EXTRA_OFF, 4);
+    psd_ship_space(&z, 3, &sp);
+    CHECK(sp.free_raw == -4 && sp.free_space == 0);
+    CHECK(psd_ship_free_space(&z, 3) == 0);
+    /* negative Referenz: asr.w rundet nach unten (-1 >> 3 = -1) */
+    psd_put16(&z, so + PSD_SHIP_CREW_OFF, 0);
+    psd_put16(&z, so + PSD_SHIP_CREWREF_OFF, 0xFFFF);
+    psd_ship_space(&z, 3, &sp);
+    CHECK(sp.crew_extra == 1);
+}
+
 int main(int argc, char **argv)
 {
     static PsdSave s, t;
     char err[128], buf[64];
     int i;
-    if (argc < 2) { puts("Aufruf: test_core TEST6.PSD"); return 2; }
+    synthetic_tests();
+    if (argc < 2) {
+        puts("Hinweis: ohne Spielstand nur synthetische Tests (Aufruf: test_core TEST6.PSD)");
+        printf(fails ? "%d Fehler\n" : "synthetische Tests ok\n", fails);
+        return fails != 0;
+    }
     CHECK(psd_load(&s, argv[1], err, sizeof err) == 0);
     psd_player_first(&s, PSD_HUMAN_PLAYER, buf, sizeof buf); CHECK(!strcmp(buf, "Homer"));
     psd_player_last (&s, PSD_HUMAN_PLAYER, buf, sizeof buf); CHECK(!strcmp(buf, "Simpson"));

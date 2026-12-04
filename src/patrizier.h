@@ -45,14 +45,27 @@
 #define PSD_SHIP_COUNT     200
 #define PSD_SHIP_NAMEBUF   18u      /* Laengenbyte + 17 Zeichen            */
 #define PSD_SHIP_MAXNAME   16       /* davon nutzen wir sicherheitshalber 16 */
+/*
+ * Hinweis: Laut Spielcode beginnt ein Schiffs-Record 2 Bytes VOR dem
+ * Namen (Basis 0x1CC6 + i*90). Die Offsets hier zaehlen ab dem Namen,
+ * im Disassembly sind sie also um 2 groesser.
+ */
+#define PSD_SHIP_CREW_OFF  0x18u    /* Besatzung (aus Laderaum-Formel)     */
+#define PSD_SHIP_CREWREF_OFF 0x1Au  /* /8 = Mindestbesatzung (Formel)      */
 #define PSD_SHIP_COND_OFF  0x1Cu    /* Zustand? (Vermutung)                */
 #define PSD_SHIP_CAP_OFF   0x1Eu    /* Kapazitaet in Last (gesichert)      */
+#define PSD_SHIP_RSV_OFF   0x20u    /* belegt Laderaum, Bedeutung unklar   */
+#define PSD_SHIP_EXTRA_OFF 0x32u    /* 19. Laderaum-Wort, Bedeutung unklar */
 #define PSD_SHIP_LOC_OFF   0x26u    /* Standort, Stadtindex 0..15          */
 #define PSD_SHIP_DEST_OFF  0x28u    /* Ziel, Stadtindex 0..15              */
 #define PSD_SHIP_CASH_OFF  0x2Eu    /* Bargeld, 32 Bit unsigned (gesichert)*/
 #define PSD_SHIP_GOODS_OFF 0x34u    /* 18 Woerter Ladung (gesichert)       */
 
 #define PSD_GOODS_COUNT    18
+
+/* Das Spiel rechnet mit allen 16-Bit-Feldern vorzeichenbehaftet
+ * (mulsw/cmpw/asrw). Werte ueber 32767 waeren fuer das Spiel negativ. */
+#define PSD_WORD_MAX       32767
 
 /* Grenzen, die wir dem Benutzer erlauben (Anzeige im Spiel ist begrenzt) */
 #define PSD_CASH_MAX       9999999L
@@ -116,7 +129,7 @@ int     psd_kontor_set(PsdSave *s, int32_t v);   /* 0 ok, -1 ausserhalb */
 void     psd_city_name (const PsdSave *s, int city, char *out, size_t outsz);
 void     psd_city_guild(const PsdSave *s, int city, char *out, size_t outsz);
 uint16_t psd_city_stock_get(const PsdSave *s, int city, int good);
-void     psd_city_stock_set(PsdSave *s, int city, int good, uint16_t v);
+int      psd_city_stock_set(PsdSave *s, int city, int good, uint16_t v); /* 0 ok, -1 > PSD_WORD_MAX */
 
 /* ------------------------------------------------------------------ */
 /* Schiffe                                                             */
@@ -137,7 +150,27 @@ uint32_t psd_ship_cash_get(const PsdSave *s, int ship);
 int      psd_ship_cash_set(PsdSave *s, int ship, uint32_t v); /* 0 ok, -1 */
 
 uint16_t psd_ship_good_get(const PsdSave *s, int ship, int good);
-void     psd_ship_good_set(PsdSave *s, int ship, int good, uint16_t v);
-uint32_t psd_ship_load_sum(const PsdSave *s, int ship);
+int      psd_ship_good_set(PsdSave *s, int ship, int good, uint16_t v); /* 0 ok, -1 > PSD_WORD_MAX */
+uint32_t psd_ship_load_sum(const PsdSave *s, int ship);   /* nur 18 Waren */
+
+/*
+ * Laderaum genau so, wie das Spiel ihn berechnet (Routine 0x3b222):
+ *   frei = Kapazitaet - Wort(+0x20) - Besatzungszuschlag
+ *          - Wort(+0x32) - Summe der 18 Waren
+ *   Besatzungszuschlag = (Besatzung - Wort(+0x1A)/8) / 8 + 1, falls > 0
+ * Alle Rechnungen in 16 Bit mit Vorzeichen, wie im Spiel.
+ */
+typedef struct {
+    int capacity;    /* +0x1E */
+    int reserved;    /* +0x20 */
+    int crew_extra;  /* Besatzungszuschlag */
+    int extra;       /* +0x32 */
+    int goods;       /* Summe der 18 Waren */
+    int free_raw;    /* frei, ohne Begrenzung (negativ = ueberladen) */
+    int free_space;  /* frei, wie im Spiel auf >= 0 begrenzt */
+} PsdShipSpace;
+
+void psd_ship_space(const PsdSave *s, int ship, PsdShipSpace *out);
+int  psd_ship_free_space(const PsdSave *s, int ship);
 
 #endif /* PATRIZIER_H */

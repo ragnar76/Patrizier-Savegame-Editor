@@ -122,20 +122,25 @@ void psd_pstr_set(PsdSave *s, size_t off, size_t bufsize, size_t maxchars,
 
     while (*p && n < limit) {
         uint32_t cp;
+        size_t need, k;
+
         if (*p < 0x80) {
-            cp = *p++;
-        } else if ((*p & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
-            cp = ((uint32_t)(*p & 0x1F) << 6) | (uint32_t)(p[1] & 0x3F);
-            p += 2;
-        } else if ((*p & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 &&
-                   (p[2] & 0xC0) == 0x80) {
-            cp = 0x3F; p += 3;           /* 3-Byte-Zeichen -> '?' */
-        } else if ((*p & 0xF8) == 0xF0) {
-            cp = 0x3F; p += 4;           /* 4-Byte-Zeichen -> '?' */
-        } else {
-            cp = 0x3F; p++;              /* ungueltige Folge -> '?' */
+            tmp[n++] = cp_to_st(*p++);
+            continue;
         }
-        tmp[n++] = cp_to_st(cp);
+        /* Laenge der Folge aus dem Startbyte; ungueltiges Startbyte = 1 */
+        if ((*p & 0xE0) == 0xC0)      { need = 2; cp = *p & 0x1Fu; }
+        else if ((*p & 0xF0) == 0xE0) { need = 3; cp = *p & 0x0Fu; }
+        else if ((*p & 0xF8) == 0xF0) { need = 4; cp = *p & 0x07u; }
+        else                          { need = 1; cp = 0x3F; }
+        p++;
+        /* Folgebytes nur verbrauchen, solange sie wirklich da sind; das
+         * abschliessende NUL wird so nie uebersprungen. */
+        for (k = 1; k < need; k++) {
+            if ((*p & 0xC0) != 0x80) { cp = 0x3F; break; }
+            cp = (cp << 6) | (uint32_t)(*p++ & 0x3F);
+        }
+        tmp[n++] = cp_to_st(cp);         /* nicht darstellbar -> '?' */
     }
 
     s->data[off] = (uint8_t)n;
@@ -284,9 +289,11 @@ uint16_t psd_city_stock_get(const PsdSave *s, int city, int good)
     return psd_get16(s, city_off(city) + PSD_CITY_STOCK_OFF + 2u * (size_t)good);
 }
 
-void psd_city_stock_set(PsdSave *s, int city, int good, uint16_t v)
+int psd_city_stock_set(PsdSave *s, int city, int good, uint16_t v)
 {
+    if (v > PSD_WORD_MAX) return -1;
     psd_put16(s, city_off(city) + PSD_CITY_STOCK_OFF + 2u * (size_t)good, v);
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -360,9 +367,11 @@ uint16_t psd_ship_good_get(const PsdSave *s, int ship, int good)
     return psd_get16(s, ship_off(ship) + PSD_SHIP_GOODS_OFF + 2u * (size_t)good);
 }
 
-void psd_ship_good_set(PsdSave *s, int ship, int good, uint16_t v)
+int psd_ship_good_set(PsdSave *s, int ship, int good, uint16_t v)
 {
+    if (v > PSD_WORD_MAX) return -1;
     psd_put16(s, ship_off(ship) + PSD_SHIP_GOODS_OFF + 2u * (size_t)good, v);
+    return 0;
 }
 
 uint32_t psd_ship_load_sum(const PsdSave *s, int ship)
@@ -371,4 +380,66 @@ uint32_t psd_ship_load_sum(const PsdSave *s, int ship)
     int g;
     for (g = 0; g < PSD_GOODS_COUNT; g++) sum += psd_ship_good_get(s, ship, g);
     return sum;
+}
+
+/* ------------------------------------------------------------------ */
+/* Laderaum wie im Spiel (Nachbildung der Routine bei 0x3b222)         */
+/* ------------------------------------------------------------------ */
+
+/* 16-Bit-Wort als Zahl mit Vorzeichen lesen */
+static int16_t ship_s16(const PsdSave *s, int ship, size_t off)
+{
+    uint16_t u = psd_get16(s, ship_off(ship) + off);
+    return (int16_t)(u <= 0x7FFFu ? (int)u : (int)u - 0x10000);
+}
+
+/* 16-Bit-Rechnung des 68000 nachbilden (Ueberlauf wird abgeschnitten) */
+static int16_t wrap16(long v)
+{
+    v &= 0xFFFFL;
+    return (int16_t)(v <= 0x7FFFL ? v : v - 0x10000L);
+}
+
+/* asr.w #3: arithmetischer Shift, rundet also auch negativ nach unten */
+static int16_t asr3(int16_t v)
+{
+    return (int16_t)(v >= 0 ? v / 8 : -((-(long)v + 7) / 8));
+}
+
+void psd_ship_space(const PsdSave *s, int ship, PsdShipSpace *o)
+{
+    int16_t crew = ship_s16(s, ship, PSD_SHIP_CREW_OFF);
+    int16_t ref  = ship_s16(s, ship, PSD_SHIP_CREWREF_OFF);
+    int16_t d0, d2;
+    int g;
+    long goods = 0;
+
+    o->capacity = ship_s16(s, ship, PSD_SHIP_CAP_OFF);
+    o->reserved = ship_s16(s, ship, PSD_SHIP_RSV_OFF);
+    d0 = wrap16((long)o->capacity - o->reserved);
+
+    d2 = wrap16((long)crew - asr3(ref));
+    o->crew_extra = 0;
+    if (d2 > 0) {
+        o->crew_extra = asr3(d2) + 1;
+        d0 = wrap16((long)d0 - o->crew_extra);
+    }
+
+    o->extra = ship_s16(s, ship, PSD_SHIP_EXTRA_OFF);
+    d0 = wrap16((long)d0 - o->extra);
+    for (g = 0; g < PSD_GOODS_COUNT; g++) {
+        int16_t v = ship_s16(s, ship, PSD_SHIP_GOODS_OFF + 2u * (size_t)g);
+        goods += v;
+        d0 = wrap16((long)d0 - v);
+    }
+    o->goods = (int)goods;
+    o->free_raw = d0;
+    o->free_space = d0 < 0 ? 0 : d0;
+}
+
+int psd_ship_free_space(const PsdSave *s, int ship)
+{
+    PsdShipSpace sp;
+    psd_ship_space(s, ship, &sp);
+    return sp.free_space;
 }

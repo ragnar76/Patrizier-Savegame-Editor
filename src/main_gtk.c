@@ -221,19 +221,26 @@ static void update_ship_row(App *a)
 
 static void update_load_sum(App *a)
 {
-    char *m;
-    unsigned long sum, cap;
+    char *m, *detail;
+    PsdShipSpace sp;
     if (a->cur_ship < 0) return;
-    sum = psd_ship_load_sum(&a->save, a->cur_ship);
-    cap = psd_ship_capacity(&a->save, a->cur_ship);
-    if (sum > cap)
+    /* Laderaum so berechnen wie das Spiel (siehe psd_ship_space) */
+    psd_ship_space(&a->save, a->cur_ship, &sp);
+    detail = g_strdup_printf("Waren %d + Feld 0x20: %d + Feld 0x32: %d + "
+                             "Besatzungszuschlag %d",
+                             sp.goods, sp.reserved, sp.extra, sp.crew_extra);
+    if (sp.free_raw < 0)
         m = g_markup_printf_escaped(
-            "<span foreground=\"#c00000\">Summe: %lu von %lu Last "
-            "(\xC3\xBC" "ber Kapazit\xC3\xA4t!)</span>", sum, cap);
+            "<span foreground=\"#c00000\">Frei laut Spiel: 0 von %d Last "
+            "(\xC3\xBC" "berladen um %d!)</span>\n<small>%s</small>",
+            sp.capacity, -sp.free_raw, detail);
     else
-        m = g_markup_printf_escaped("Summe: %lu von %lu Last", sum, cap);
+        m = g_markup_printf_escaped(
+            "Frei laut Spiel: %d von %d Last\n<small>%s</small>",
+            sp.free_space, sp.capacity, detail);
     gtk_label_set_markup(GTK_LABEL(a->lbl_sum), m);
     g_free(m);
+    g_free(detail);
 }
 
 static void fill_ship_detail(App *a)
@@ -413,7 +420,7 @@ static GtkWidget *build_ship_tab(App *a)
     gtk_container_set_border_width(GTK_CONTAINER(ggrid), 8);
     for (g = 0; g < PSD_GOODS_COUNT; g++) {
         int row = g % 6, colp = g / 6;
-        a->spin_goods[g] = make_spin(0, 65535);
+        a->spin_goods[g] = make_spin(0, PSD_WORD_MAX);
         gtk_entry_set_width_chars(GTK_ENTRY(a->spin_goods[g]), 6);
         g_object_set_data(G_OBJECT(a->spin_goods[g]), "app", a);
         gtk_grid_attach(GTK_GRID(ggrid), make_label(psd_good_names[g]),
@@ -517,7 +524,7 @@ static GtkWidget *build_city_tab(App *a)
     gtk_container_set_border_width(GTK_CONTAINER(grid), 8);
     for (g = 0; g < PSD_GOODS_COUNT; g++) {
         int row = g % 6, colp = g / 6;
-        a->spin_stock[g] = make_spin(0, 65535);
+        a->spin_stock[g] = make_spin(0, PSD_WORD_MAX);
         gtk_entry_set_width_chars(GTK_ENTRY(a->spin_stock[g]), 7);
         g_object_set_data(G_OBJECT(a->spin_stock[g]), "app", a);
         gtk_grid_attach(GTK_GRID(grid), make_label(psd_good_names[g]),
