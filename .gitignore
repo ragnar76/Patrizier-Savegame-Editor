@@ -1,6 +1,7 @@
 # Nur lokal: Fremdbibliotheken/Dokumentation und Disassembly (urheberrechtlich geschuetzt)
 /libs/
 /disassembled/
+/talk/
 
 # Build-Ergebnisse
 /src/psdedit
@@ -15,3 +16,6 @@
 *.PSD
 *.psd
 *.bak
+
+# Backups des Editors joe
+*~
