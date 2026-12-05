@@ -404,16 +404,14 @@ uint16_t psd_ship_destination(const PsdSave *s, int ship)
     return psd_get16(s, ship_off(ship) + PSD_SHIP_DEST_OFF);
 }
 
-uint32_t psd_ship_cash_get(const PsdSave *s, int ship)
+int32_t psd_ship_cash_get(const PsdSave *s, int ship)
 {
-    return psd_get32(s, ship_off(ship) + PSD_SHIP_CASH_OFF);
+    return (int32_t)psd_get32(s, ship_off(ship) + PSD_SHIP_CASH_OFF);
 }
 
-int psd_ship_cash_set(PsdSave *s, int ship, uint32_t v)
+void psd_ship_cash_set(PsdSave *s, int ship, int32_t v)
 {
-    if (v > (uint32_t)PSD_CASH_MAX) return -1;
-    psd_put32(s, ship_off(ship) + PSD_SHIP_CASH_OFF, v);
-    return 0;
+    psd_put32(s, ship_off(ship) + PSD_SHIP_CASH_OFF, (uint32_t)v);
 }
 
 uint16_t psd_ship_good_get(const PsdSave *s, int ship, int good)

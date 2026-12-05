@@ -61,7 +61,7 @@
 #define PSD_SHIP_EXTRA_OFF 0x32u    /* 19. Laderaum-Wort, Bedeutung unklar */
 #define PSD_SHIP_LOC_OFF   0x26u    /* Standort, Stadtindex 0..15          */
 #define PSD_SHIP_DEST_OFF  0x28u    /* Ziel, Stadtindex 0..15              */
-#define PSD_SHIP_CASH_OFF  0x2Eu    /* Bargeld, 32 Bit unsigned (gesichert)*/
+#define PSD_SHIP_CASH_OFF  0x2Eu    /* Bargeld, 32 Bit MIT Vorzeichen      */
 #define PSD_SHIP_GOODS_OFF 0x34u    /* 18 Woerter Ladung (gesichert)       */
 
 #define PSD_GOODS_COUNT    18
@@ -70,14 +70,19 @@
  * (mulsw/cmpw/asrw). Werte ueber 32767 waeren fuer das Spiel negativ. */
 #define PSD_WORD_MAX       32767
 
-/* Feldgrenzen: Das Spiel rechnet Geld als 32 Bit mit Vorzeichen
- * (Division in 0x3e720). Der Kern lehnt nur Werte ausserhalb davon ab. */
-#define PSD_CASH_MAX       0x7FFFFFFFL
-
-/* Grenzen fuer die Eingabe in der Oberflaeche (die Anzeige im Spiel
- * schafft 7 Stellen). Liegt ein geladener Wert darueber, erweitert die
- * Oberflaeche den Bereich bis zu diesem Wert, damit nichts gekappt wird. */
-#define PSD_CASH_UI_MAX    9999999L
+/* Geld rechnet das Spiel als 32 Bit mit Vorzeichen (cmpl, Division in
+ * 0x3e720). Schiffsgeld kann negativ werden (z. B. Heuer ohne Deckung).
+ *
+ * Grenzen fuer die Eingabe in der Oberflaeche. Liegt ein geladener Wert
+ * darueber, erweitert die Oberflaeche den Bereich bis zu diesem Wert.
+ *
+ * Bargeld an Bord: Der Kaufdialog (0xd3e0) rechnet die Hoechstmenge als
+ * Bargeld / Preis und speichert davon nur die unteren 16 Bit mit
+ * Vorzeichen. Ab Bargeld > 32767 * Preis wird die Menge negativ und der
+ * Kauf ist gesperrt (beobachtet: 9999957 Bargeld, Pelze zu ~280 in
+ * Nowgorod). 300000 bleibt fuer alle Waren ab Preis 10 unter der Grenze. */
+#define PSD_CASH_UI_MAX    300000L
+#define PSD_BUY_QTY_MAX    32767L   /* Bargeld / Preis darf das nicht uebersteigen */
 #define PSD_KONTOR_UI_MIN  (-9999999L)
 #define PSD_KONTOR_UI_MAX  9999999L
 
@@ -167,8 +172,8 @@ void     psd_ship_set_condition(PsdSave *s, int ship, uint16_t v);
 uint16_t psd_ship_location(const PsdSave *s, int ship);
 uint16_t psd_ship_destination(const PsdSave *s, int ship);
 
-uint32_t psd_ship_cash_get(const PsdSave *s, int ship);
-int      psd_ship_cash_set(PsdSave *s, int ship, uint32_t v); /* 0 ok, -1 > PSD_CASH_MAX */
+int32_t  psd_ship_cash_get(const PsdSave *s, int ship);
+void     psd_ship_cash_set(PsdSave *s, int ship, int32_t v);
 
 uint16_t psd_ship_good_get(const PsdSave *s, int ship, int good);
 int      psd_ship_good_set(PsdSave *s, int ship, int good, uint16_t v); /* 0 ok, -1 > PSD_WORD_MAX */

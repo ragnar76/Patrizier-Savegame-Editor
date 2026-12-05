@@ -79,10 +79,12 @@ static void synthetic_tests(void)
     CHECK(psd_pstr_set(&z, 0, 12, 11, "a\x01" "b") == 1);             /* Steuerz. */
     CHECK(psd_pstr_set(&z, 0, 12, 11, "M\xC3\xBC" "ller") == 0);
 
-    /* Geld: ganzer positiver 32-Bit-Bereich, darueber nicht */
-    CHECK(psd_ship_cash_set(&z, 3, 12000000u) == 0);
-    CHECK(psd_ship_cash_get(&z, 3) == 12000000u);
-    CHECK(psd_ship_cash_set(&z, 3, 0x80000000u) == -1);
+    /* Schiffsgeld: 32 Bit mit Vorzeichen (BART2 hatte -15 an Bord) */
+    psd_ship_cash_set(&z, 3, 12000000);
+    CHECK(psd_ship_cash_get(&z, 3) == 12000000);
+    psd_ship_cash_set(&z, 3, -15);
+    CHECK(psd_ship_cash_get(&z, 3) == -15);
+    CHECK(z.data[so + PSD_SHIP_CASH_OFF] == 0xFF && z.data[so + PSD_SHIP_CASH_OFF + 3] == 0xF1);
     psd_kontor_set(&z, -20000000);
     CHECK(psd_kontor_get(&z) == -20000000);
 
@@ -94,7 +96,7 @@ static void synthetic_tests(void)
         const char *path = "test_rt.PSD";
         psd_pstr_set(&z, PSD_CITY_BASE, PSD_CITY_NAMEBUF, 19, "L\xC3\xBC" "beck");
         CHECK(psd_save(&z, path, err, sizeof err) == 0);
-        psd_ship_cash_set(&z, 3, 4711u);
+        psd_ship_cash_set(&z, 3, 4711);
         CHECK(psd_save(&z, path, err, sizeof err) == 0);      /* ueberschreiben */
         CHECK(psd_load(&r, path, err, sizeof err) == 0);
         CHECK(memcmp(z.data, r.data, PSD_FILE_SIZE) == 0);
@@ -128,8 +130,8 @@ int main(int argc, char **argv)
     CHECK(psd_ship_is_human(&s, 12) && psd_ship_is_human(&s, 53));
     CHECK(psd_ship_capacity(&s, 53) == 48);
     CHECK(psd_ship_capacity(&s, 12) == 28);
-    CHECK(psd_ship_cash_get(&s, 53) == 979561u);
-    CHECK(psd_ship_cash_get(&s, 12) == 752u);
+    CHECK(psd_ship_cash_get(&s, 53) == 979561);
+    CHECK(psd_ship_cash_get(&s, 12) == 752);
     CHECK(psd_kontor_get(&s) == -586);
     CHECK(psd_ship_good_get(&s, 53, 14) == 3);  /* Salz */
     CHECK(psd_ship_good_get(&s, 53, 13) == 9);  /* Wolle */
@@ -141,12 +143,12 @@ int main(int argc, char **argv)
     CHECK(memcmp(s.data, t.data, PSD_FILE_SIZE) == 0);
     remove("test_rt.PSD");
     /* Schreibtest */
-    psd_ship_cash_set(&t, 53, 1000000u);
+    psd_ship_cash_set(&t, 53, 1000000);
     psd_kontor_set(&t, 5000);
     psd_ship_good_set(&t, 53, 0, 7);
     psd_player_set_first(&t, PSD_HUMAN_PLAYER, "J\xC3\xBCrgen");
     psd_ship_set_name(&t, 12, "ST\xC3\x84RKE");
-    CHECK(psd_ship_cash_get(&t, 53) == 1000000u);
+    CHECK(psd_ship_cash_get(&t, 53) == 1000000);
     CHECK(psd_kontor_get(&t) == 5000);
     psd_player_first(&t, PSD_HUMAN_PLAYER, buf, sizeof buf); CHECK(!strcmp(buf, "J\xC3\xBCrgen"));
     psd_ship_name(&t, 12, buf, sizeof buf); CHECK(!strcmp(buf, "ST\xC3\x84RKE"));

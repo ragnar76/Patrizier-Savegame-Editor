@@ -315,8 +315,14 @@ static void fill_ship_detail(App *a)
     t = g_strdup_printf("Schiff Nr. %d \xE2\x80\x93 Standort: %s, Ziel: %s", s, loc, dst);
     gtk_label_set_text(GTK_LABEL(a->lbl_pos), t);
     g_free(t);
-    spin_show(a->spin_cash, (double)psd_ship_cash_get(&a->save, s),
-              0, (double)PSD_CASH_UI_MAX);
+    {
+        int32_t cash = psd_ship_cash_get(&a->save, s);
+        spin_show(a->spin_cash, (double)cash, 0, (double)PSD_CASH_UI_MAX);
+        if (cash > PSD_CASH_UI_MAX)
+            set_status(a, "Achtung: %ld Bargeld an Bord. Ab 32767 Ã Warenpreis "
+                       "sperrt das Spiel den Kauf (Ã" "berlauf). Empfohlen: "
+                       "hÃ¶" "chstens %ld.", (long)cash, (long)PSD_CASH_UI_MAX);
+    }
     spin_show(a->spin_cap, (double)psd_ship_capacity(&a->save, s), 0, 999);
     spin_show(a->spin_cond, (double)psd_ship_condition(&a->save, s), 0, 255);
     for (g = 0; g < PSD_GOODS_COUNT; g++)
@@ -367,11 +373,8 @@ static void on_cash_changed(GtkSpinButton *s, gpointer data)
 {
     App *a = data;
     if (a->updating || a->cur_ship < 0) return;
-    if (psd_ship_cash_set(&a->save, a->cur_ship,
-                          (uint32_t)gtk_spin_button_get_value_as_int(s)) != 0) {
-        set_status(a, "Bargeld au\xC3\x9F" "erhalb des g\xC3\xBC" "ltigen Bereichs, nicht \xC3\xBC" "bernommen.");
-        return;
-    }
+    psd_ship_cash_set(&a->save, a->cur_ship,
+                      (int32_t)gtk_spin_button_get_value_as_int(s));
     set_dirty(a, TRUE);
 }
 
@@ -476,6 +479,16 @@ static GtkWidget *build_ship_tab(App *a)
     gtk_grid_attach(GTK_GRID(grid), a->spin_cap,               1, 3, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), make_label("Zustand (ungepr\xC3\xBC" "ft):"), 0, 4, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), a->spin_cond,              1, 4, 1, 1);
+    {
+        char *t = g_strdup_printf(
+            "Gekauft wird nur mit dem Bargeld an Bord, nicht mit dem Kontor.\n"
+            "Mehr als etwa %ld an Bord kann im Spiel den Kauf sperren:\n"
+            "Bargeld \xC3\xB7 Preis darf %ld nicht \xC3\xBC" "bersteigen.",
+            (long)PSD_CASH_UI_MAX, (long)PSD_BUY_QTY_MAX);
+        GtkWidget *hint = make_label(t);
+        g_free(t);
+        gtk_grid_attach(GTK_GRID(grid), hint, 0, 5, 2, 1);
+    }
     gtk_box_pack_start(GTK_BOX(a->ship_detail), grid, FALSE, FALSE, 0);
 
     frame = gtk_frame_new("Ladung");
