@@ -25,6 +25,23 @@ static void synthetic_tests(void)
     CHECK(z.data[0] == 2 && z.data[1] == 0x9E && z.data[2] == 0x84);
     psd_pstr_get(&z, 0, 12, buf, sizeof buf);       CHECK(!strcmp(buf, "\xC3\x9F\xC3\xA4"));
 
+    /* Besitzer: Wort 2 Bytes vor dem Namen, Spielerindex + 1 */
+    CHECK(psd_ship_owner(&z, 3) == -1);              /* 0 = kein Besitzer */
+    CHECK(psd_ship_is_human(&z, 3) == 0);
+    psd_put16(&z, so - PSD_SHIP_OWNER_OFF, PSD_HUMAN_PLAYER + 1);
+    CHECK(psd_ship_owner(&z, 3) == PSD_HUMAN_PLAYER);
+    CHECK(psd_ship_is_human(&z, 3) == 0);            /* Kapazitaet 0 */
+    psd_put16(&z, so + PSD_SHIP_CAP_OFF, 48);
+    CHECK(psd_ship_is_human(&z, 3) == 1);
+    psd_put16(&z, so - PSD_SHIP_OWNER_OFF, 1);       /* KI-Haendler 0 */
+    CHECK(psd_ship_owner(&z, 3) == 0 && psd_ship_is_human(&z, 3) == 0);
+    psd_put16(&z, so - PSD_SHIP_OWNER_OFF, PSD_PLAYER_COUNT + 1);
+    CHECK(psd_ship_owner(&z, 3) == -1);
+    psd_put16(&z, so - PSD_SHIP_OWNER_OFF, 0xFFFF);
+    CHECK(psd_ship_owner(&z, 3) == -1);
+    CHECK(psd_ship_owner(&z, 0) == -1);              /* Schiff 0, Wort 0x1CC6 */
+    memset(z.data, 0, sizeof z.data);
+
     /* 16-Bit-Grenzen (Spiel rechnet mit Vorzeichen) */
     CHECK(psd_ship_good_set(&z, 3, 0, PSD_WORD_MAX) == 0);
     CHECK(psd_ship_good_set(&z, 3, 0, PSD_WORD_MAX + 1) == -1);
@@ -108,6 +125,7 @@ int main(int argc, char **argv)
     psd_city_name(&s, 15, buf, sizeof buf); CHECK(!strcmp(buf, "Br\xC3\xBCgge"));
     psd_ship_name(&s, 12, buf, sizeof buf); CHECK(!strcmp(buf, "HOMER2"));
     psd_ship_name(&s, 53, buf, sizeof buf); CHECK(!strcmp(buf, "HOMER1"));
+    CHECK(psd_ship_is_human(&s, 12) && psd_ship_is_human(&s, 53));
     CHECK(psd_ship_capacity(&s, 53) == 48);
     CHECK(psd_ship_capacity(&s, 12) == 28);
     CHECK(psd_ship_cash_get(&s, 53) == 979561u);
@@ -145,6 +163,8 @@ int main(int argc, char **argv)
     }
     { int n = 0; for (i = 0; i < PSD_SHIP_COUNT; i++) if (psd_ship_in_use(&s, i)) n++;
       printf("Schiffe in Betrieb: %d\n", n); }
+    { int n = 0; for (i = 0; i < PSD_SHIP_COUNT; i++) if (psd_ship_is_human(&s, i)) n++;
+      printf("davon eigene: %d\n", n); }
     printf(fails ? "%d Fehler\n" : "alle Tests ok\n", fails);
     return fails != 0;
 }

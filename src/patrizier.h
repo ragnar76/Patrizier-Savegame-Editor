@@ -52,6 +52,9 @@
  */
 #define PSD_SHIP_CREW_OFF  0x18u    /* Besatzung (aus Laderaum-Formel)     */
 #define PSD_SHIP_CREWREF_OFF 0x1Au  /* /8 = Mindestbesatzung (Formel)      */
+#define PSD_SHIP_OWNER_OFF 2u       /* Besitzer: Wort 2 Bytes VOR dem Namen,
+                                       Spielerindex + 1, 0 = kein Haendler
+                                       (bestaetigt mit START..PEVE.PSD)   */
 #define PSD_SHIP_COND_OFF  0x1Cu    /* Zustand? (Vermutung)                */
 #define PSD_SHIP_CAP_OFF   0x1Eu    /* Kapazitaet in Last (gesichert)      */
 #define PSD_SHIP_RSV_OFF   0x20u    /* belegt Laderaum, Bedeutung unklar   */
@@ -152,6 +155,10 @@ int      psd_city_stock_set(PsdSave *s, int city, int good, uint16_t v); /* 0 ok
 void     psd_ship_name(const PsdSave *s, int ship, char *out, size_t outsz);
 int      psd_ship_set_name(PsdSave *s, int ship, const char *utf8); /* ersetzte Zeichen */
 int      psd_ship_in_use(const PsdSave *s, int ship); /* Kapazitaet > 0 */
+/* Besitzer als Spielerindex 0..PSD_PLAYER_COUNT-1, -1 = keiner/unbekannt */
+int      psd_ship_owner(const PsdSave *s, int ship);
+/* In Betrieb und im Besitz des menschlichen Spielers */
+int      psd_ship_is_human(const PsdSave *s, int ship);
 
 uint16_t psd_ship_capacity(const PsdSave *s, int ship);
 void     psd_ship_set_capacity(PsdSave *s, int ship, uint16_t v);

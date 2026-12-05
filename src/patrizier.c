@@ -363,6 +363,17 @@ int psd_ship_in_use(const PsdSave *s, int ship)
     return psd_ship_capacity(s, ship) > 0;
 }
 
+int psd_ship_owner(const PsdSave *s, int ship)
+{
+    unsigned v = psd_get16(s, ship_off(ship) - PSD_SHIP_OWNER_OFF);
+    return (v >= 1u && v <= (unsigned)PSD_PLAYER_COUNT) ? (int)v - 1 : -1;
+}
+
+int psd_ship_is_human(const PsdSave *s, int ship)
+{
+    return psd_ship_in_use(s, ship) && psd_ship_owner(s, ship) == PSD_HUMAN_PLAYER;
+}
+
 uint16_t psd_ship_capacity(const PsdSave *s, int ship)
 {
     return psd_get16(s, ship_off(ship) + PSD_SHIP_CAP_OFF);

@@ -23,7 +23,7 @@ typedef struct {
 
     /* Reiter Schiffe */
     GtkListStore *ship_store;
-    GtkWidget *ship_view, *chk_inuse, *ship_detail;
+    GtkWidget *ship_view, *combo_filter, *ship_detail;
     GtkWidget *ent_sname, *lbl_pos, *spin_cash, *spin_cap, *spin_cond, *lbl_sum;
     GtkWidget *spin_goods[PSD_GOODS_COUNT];
     int        cur_ship;
@@ -34,7 +34,10 @@ typedef struct {
     int        cur_city;
 } App;
 
-enum { COL_IDX, COL_NAME, COL_CAP, COL_COND, COL_LOC, N_COLS };
+enum { COL_IDX, COL_NAME, COL_OWNER, COL_CAP, COL_COND, COL_LOC, N_COLS };
+
+/* Auswahl der Schiffsliste (Reihenfolge = Eintraege in combo_filter) */
+enum { FILTER_OWN, FILTER_IN_USE, FILTER_ALL };
 
 /* ------------------------------------------------------------------ */
 /* Hilfsfunktionen                                                     */
@@ -206,10 +209,28 @@ static void ship_row_values(App *a, int idx, char *name, size_t nsz,
     city_label(a, psd_ship_location(&a->save, idx), loc, lsz);
 }
 
+/* Besitzer als Nachname des Haendlers, "-" ohne Besitzer */
+static void ship_owner_label(App *a, int idx, char *out, size_t outsz)
+{
+    int p = psd_ship_owner(&a->save, idx);
+    if (p < 0)
+        g_strlcpy(out, "-", outsz);
+    else
+        psd_player_last(&a->save, p, out, outsz);
+}
+
+static gboolean ship_visible(App *a, int idx)
+{
+    switch (gtk_combo_box_get_active(GTK_COMBO_BOX(a->combo_filter))) {
+    case FILTER_ALL:    return TRUE;
+    case FILTER_IN_USE: return psd_ship_in_use(&a->save, idx) != 0;
+    default:            return psd_ship_is_human(&a->save, idx) != 0;
+    }
+}
+
 static void rebuild_ship_list(App *a)
 {
     int i, keep = a->cur_ship;
-    gboolean only_used = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(a->chk_inuse));
     GtkTreeIter it;
     GtkTreeSelection *sel = gtk_tree_view_get_selection(GTK_TREE_VIEW(a->ship_view));
     GtkTreeIter keep_it;
@@ -218,12 +239,13 @@ static void rebuild_ship_list(App *a)
     a->updating = TRUE;
     gtk_list_store_clear(a->ship_store);
     for (i = 0; i < PSD_SHIP_COUNT; i++) {
-        char name[64], loc[40];
-        if (only_used && !psd_ship_in_use(&a->save, i)) continue;
+        char name[64], loc[40], owner[40];
+        if (!ship_visible(a, i)) continue;
         ship_row_values(a, i, name, sizeof name, loc, sizeof loc);
+        ship_owner_label(a, i, owner, sizeof owner);
         gtk_list_store_append(a->ship_store, &it);
         gtk_list_store_set(a->ship_store, &it,
-                           COL_IDX, i, COL_NAME, name,
+                           COL_IDX, i, COL_NAME, name, COL_OWNER, owner,
                            COL_CAP, (int)psd_ship_capacity(&a->save, i),
                            COL_COND, (int)psd_ship_condition(&a->save, i),
                            COL_LOC, loc, -1);
@@ -321,7 +343,7 @@ static void on_ship_selected(GtkTreeSelection *sel, gpointer data)
     fill_ship_detail(a);
 }
 
-static void on_inuse_toggled(GtkToggleButton *b, gpointer data)
+static void on_filter_changed(GtkComboBox *b, gpointer data)
 {
     App *a = data;
     (void)b;
@@ -397,22 +419,27 @@ static GtkWidget *build_ship_tab(App *a)
     GtkWidget *grid, *frame, *ggrid;
     GtkCellRenderer *r;
     GtkTreeViewColumn *col;
-    static const char *titles[] = { "Nr.", "Name", "Last", "Zust.", "Standort" };
+    static const char *titles[] = { "Nr.", "Name", "Besitzer", "Last", "Zust.", "Standort" };
     int g;
 
     gtk_container_set_border_width(GTK_CONTAINER(hbox), 12);
 
     /* Liste links */
-    a->chk_inuse = gtk_check_button_new_with_label(
-        "Nur Schiffe in Betrieb (Kapazit\xC3\xA4t > 0)");
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(a->chk_inuse), TRUE);
-    a->ship_store = gtk_list_store_new(N_COLS, G_TYPE_INT, G_TYPE_STRING,
+    a->combo_filter = gtk_combo_box_text_new();
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(a->combo_filter),
+                                   "Nur eigene Schiffe");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(a->combo_filter),
+                                   "Alle Schiffe in Betrieb (auch KI)");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(a->combo_filter),
+                                   "Alle 200 Eintr\xC3\xA4ge");
+    gtk_combo_box_set_active(GTK_COMBO_BOX(a->combo_filter), FILTER_OWN);
+    a->ship_store = gtk_list_store_new(N_COLS, G_TYPE_INT, G_TYPE_STRING, G_TYPE_STRING,
                                        G_TYPE_INT, G_TYPE_INT, G_TYPE_STRING);
     a->ship_view = gtk_tree_view_new_with_model(GTK_TREE_MODEL(a->ship_store));
     {
-        int cols[] = { COL_IDX, COL_NAME, COL_CAP, COL_COND, COL_LOC };
+        int cols[] = { COL_IDX, COL_NAME, COL_OWNER, COL_CAP, COL_COND, COL_LOC };
         int i;
-        for (i = 0; i < 5; i++) {
+        for (i = 0; i < N_COLS; i++) {
             r = gtk_cell_renderer_text_new();
             col = gtk_tree_view_column_new_with_attributes(titles[i], r, "text",
                                                            cols[i], NULL);
@@ -421,9 +448,9 @@ static GtkWidget *build_ship_tab(App *a)
         }
     }
     gtk_container_add(GTK_CONTAINER(scroll), a->ship_view);
-    gtk_widget_set_size_request(scroll, 400, -1);
+    gtk_widget_set_size_request(scroll, 480, -1);
     gtk_widget_set_vexpand(scroll, TRUE);
-    gtk_box_pack_start(GTK_BOX(left), a->chk_inuse, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(left), a->combo_filter, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(left), scroll, TRUE, TRUE, 0);
     gtk_box_pack_start(GTK_BOX(hbox), left, FALSE, TRUE, 0);
 
@@ -479,7 +506,7 @@ static GtkWidget *build_ship_tab(App *a)
     gtk_widget_set_sensitive(a->ship_detail, FALSE);
     gtk_box_pack_start(GTK_BOX(hbox), a->ship_detail, TRUE, TRUE, 0);
 
-    g_signal_connect(a->chk_inuse, "toggled", G_CALLBACK(on_inuse_toggled), a);
+    g_signal_connect(a->combo_filter, "changed", G_CALLBACK(on_filter_changed), a);
     g_signal_connect(gtk_tree_view_get_selection(GTK_TREE_VIEW(a->ship_view)),
                      "changed", G_CALLBACK(on_ship_selected), a);
     g_signal_connect(a->ent_sname, "changed", G_CALLBACK(on_sname_changed), a);
