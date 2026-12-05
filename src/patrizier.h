@@ -38,6 +38,13 @@
 #define PSD_CITY_NAMEBUF   20u      /* Stadtname (Pascal-String)           */
 #define PSD_CITY_GUILD_OFF 0x14u    /* Gildenname (Pascal-String)          */
 #define PSD_CITY_STOCK_OFF 0x42u    /* 18 Woerter Warenlager der Stadt     */
+#define PSD_CITY_KONTOR_OFF 0x148u  /* 18 Woerter Kontorlager des Spielers
+                                       in dieser Stadt (bestaetigt mit
+                                       K0..K2.PSD: Ware vom Schiff ins
+                                       Kontor in Luebeck eingelagert)     */
+#define PSD_KONTOR_HINT    25000    /* Kaufdialog rechnet 25000 - Bestand;
+                                       ob das die Kontorgrenze ist, ist
+                                       noch nicht bestaetigt              */
 
 /* Schiffe: 200 Records a 90 Bytes */
 #define PSD_SHIP_BASE      0x1CC8u
@@ -152,6 +159,8 @@ void     psd_city_name (const PsdSave *s, int city, char *out, size_t outsz);
 void     psd_city_guild(const PsdSave *s, int city, char *out, size_t outsz);
 uint16_t psd_city_stock_get(const PsdSave *s, int city, int good);
 int      psd_city_stock_set(PsdSave *s, int city, int good, uint16_t v); /* 0 ok, -1 > PSD_WORD_MAX */
+uint16_t psd_kontor_stock_get(const PsdSave *s, int city, int good);
+int      psd_kontor_stock_set(PsdSave *s, int city, int good, uint16_t v); /* 0 ok, -1 > PSD_WORD_MAX */
 
 /* ------------------------------------------------------------------ */
 /* Schiffe                                                             */

@@ -339,6 +339,18 @@ int psd_city_stock_set(PsdSave *s, int city, int good, uint16_t v)
     return 0;
 }
 
+uint16_t psd_kontor_stock_get(const PsdSave *s, int city, int good)
+{
+    return psd_get16(s, city_off(city) + PSD_CITY_KONTOR_OFF + 2u * (size_t)good);
+}
+
+int psd_kontor_stock_set(PsdSave *s, int city, int good, uint16_t v)
+{
+    if (v > PSD_WORD_MAX) return -1;
+    psd_put16(s, city_off(city) + PSD_CITY_KONTOR_OFF + 2u * (size_t)good, v);
+    return 0;
+}
+
 /* ------------------------------------------------------------------ */
 /* Schiffe                                                             */
 /* ------------------------------------------------------------------ */

@@ -31,6 +31,7 @@ typedef struct {
     /* Reiter Staedte */
     GtkWidget *combo_city, *lbl_guild;
     GtkWidget *spin_stock[PSD_GOODS_COUNT];
+    GtkWidget *spin_kstock[PSD_GOODS_COUNT];
     int        cur_city;
 } App;
 
@@ -513,8 +514,9 @@ static GtkWidget *build_ship_tab(App *a)
     a->lbl_sum = make_label("");
     gtk_box_pack_start(GTK_BOX(a->ship_detail), a->lbl_sum, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(a->ship_detail),
-        make_label("Hinweis: Das Spiel zeigt nicht an, welche Schiffe dir geh\xC3\xB6ren \xE2\x80\x93\n"
-                   "such sie am Namen (z. B. HOMER1) oder am Standort."),
+        make_label("Hinweis: \xE2\x80\x9ENur eigene Schiffe\xE2\x80\x9C zeigt die Schiffe, "
+                   "die dir laut Besitzerfeld geh\xC3\xB6ren.\n"
+                   "Waren im Kontor bearbeitest du im Reiter St\xC3\xA4" "dte."),
         FALSE, FALSE, 0);
     gtk_widget_set_sensitive(a->ship_detail, FALSE);
     gtk_box_pack_start(GTK_BOX(hbox), a->ship_detail, TRUE, TRUE, 0);
@@ -546,6 +548,10 @@ static void fill_city_tab(App *a)
         spin_show(a->spin_stock[g],
                   (double)psd_city_stock_get(&a->save, a->cur_city, g),
                   0, PSD_WORD_MAX);
+    for (g = 0; g < PSD_GOODS_COUNT; g++)
+        spin_show(a->spin_kstock[g],
+                  (double)psd_kontor_stock_get(&a->save, a->cur_city, g),
+                  0, PSD_WORD_MAX);
     a->updating = FALSE;
 }
 
@@ -572,6 +578,49 @@ static void on_stock_changed(GtkSpinButton *s, gpointer data)
     set_dirty(a, TRUE);
 }
 
+static void on_kstock_changed(GtkSpinButton *s, gpointer data)
+{
+    App *a = g_object_get_data(G_OBJECT(s), "app");
+    int g = GPOINTER_TO_INT(data);
+    int v;
+    if (a->updating || !a->loaded) return;
+    v = gtk_spin_button_get_value_as_int(s);
+    if (psd_kontor_stock_set(&a->save, a->cur_city, g, (uint16_t)v) != 0) {
+        set_status(a, "Menge \xC3\xBC" "ber %d wird nicht \xC3\xBC" "bernommen "
+                      "(das Spiel rechnet mit Vorzeichen).", PSD_WORD_MAX);
+        return;
+    }
+    if (v > PSD_KONTOR_HINT)
+        set_status(a, "Hinweis: Mehr als %d im Kontor ist im Spiel ungetestet.",
+                   PSD_KONTOR_HINT);
+    set_dirty(a, TRUE);
+}
+
+/* Rahmen mit 18 Mengenfeldern (Warenlager, Kontorlager) */
+static GtkWidget *build_goods_frame(App *a, const char *title, GtkWidget **spins,
+                                    GCallback cb)
+{
+    GtkWidget *frame = gtk_frame_new(title);
+    GtkWidget *grid = gtk_grid_new();
+    int g;
+
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 4);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 8);
+    for (g = 0; g < PSD_GOODS_COUNT; g++) {
+        int row = g % 6, colp = g / 6;
+        spins[g] = make_spin(0, PSD_WORD_MAX);
+        gtk_entry_set_width_chars(GTK_ENTRY(spins[g]), 7);
+        g_object_set_data(G_OBJECT(spins[g]), "app", a);
+        gtk_grid_attach(GTK_GRID(grid), make_label(psd_good_names[g]),
+                        colp * 2, row, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), spins[g], colp * 2 + 1, row, 1, 1);
+        g_signal_connect(spins[g], "value-changed", cb, GINT_TO_POINTER(g));
+    }
+    gtk_container_add(GTK_CONTAINER(frame), grid);
+    return frame;
+}
+
 static void fill_city_combo(App *a)
 {
     int i;
@@ -590,9 +639,6 @@ static GtkWidget *build_city_tab(App *a)
 {
     GtkWidget *vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    GtkWidget *frame = gtk_frame_new("Warenlager der Stadt");
-    GtkWidget *grid = gtk_grid_new();
-    int g;
 
     gtk_container_set_border_width(GTK_CONTAINER(vbox), 12);
     a->combo_city = gtk_combo_box_text_new();
@@ -602,22 +648,17 @@ static GtkWidget *build_city_tab(App *a)
     gtk_box_pack_start(GTK_BOX(top), a->lbl_guild, FALSE, FALSE, 12);
     gtk_box_pack_start(GTK_BOX(vbox), top, FALSE, FALSE, 0);
 
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 4);
-    gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
-    gtk_container_set_border_width(GTK_CONTAINER(grid), 8);
-    for (g = 0; g < PSD_GOODS_COUNT; g++) {
-        int row = g % 6, colp = g / 6;
-        a->spin_stock[g] = make_spin(0, PSD_WORD_MAX);
-        gtk_entry_set_width_chars(GTK_ENTRY(a->spin_stock[g]), 7);
-        g_object_set_data(G_OBJECT(a->spin_stock[g]), "app", a);
-        gtk_grid_attach(GTK_GRID(grid), make_label(psd_good_names[g]),
-                        colp * 2, row, 1, 1);
-        gtk_grid_attach(GTK_GRID(grid), a->spin_stock[g], colp * 2 + 1, row, 1, 1);
-        g_signal_connect(a->spin_stock[g], "value-changed",
-                         G_CALLBACK(on_stock_changed), GINT_TO_POINTER(g));
-    }
-    gtk_container_add(GTK_CONTAINER(frame), grid);
-    gtk_box_pack_start(GTK_BOX(vbox), frame, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(vbox),
+        build_goods_frame(a, "Warenlager der Stadt", a->spin_stock,
+                          G_CALLBACK(on_stock_changed)), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(vbox),
+        build_goods_frame(a, "Dein Kontorlager in dieser Stadt", a->spin_kstock,
+                          G_CALLBACK(on_kstock_changed)), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(vbox),
+        make_label("Das Kontorlager ist nur in St\xC3\xA4" "dten mit eigenem Kontor "
+                   "sinnvoll (bei dir: Heimatstadt).\n"
+                   "Gekauft wird nicht aus dem Kontor, sondern mit dem Bargeld an Bord."),
+        FALSE, FALSE, 0);
     g_signal_connect(a->combo_city, "changed", G_CALLBACK(on_city_changed), a);
     return vbox;
 }

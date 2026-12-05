@@ -42,6 +42,18 @@ static void synthetic_tests(void)
     CHECK(psd_ship_owner(&z, 0) == -1);              /* Schiff 0, Wort 0x1CC6 */
     memset(z.data, 0, sizeof z.data);
 
+    /* Kontorlager: Stadt-Record + 0x148, getrennt vom Stadtlager */
+    CHECK(psd_kontor_stock_set(&z, 0, 0, 1) == 0);
+    CHECK(psd_kontor_stock_set(&z, 0, 17, 18) == 0);
+    CHECK(psd_kontor_stock_get(&z, 0, 0) == 1 && psd_kontor_stock_get(&z, 0, 17) == 18);
+    CHECK(z.data[PSD_CITY_BASE + PSD_CITY_KONTOR_OFF + 1] == 1);
+    CHECK(z.data[PSD_CITY_BASE + PSD_CITY_KONTOR_OFF + 35] == 18);
+    CHECK(psd_city_stock_get(&z, 0, 0) == 0);
+    CHECK(psd_kontor_stock_set(&z, 15, 17, PSD_WORD_MAX) == 0);
+    CHECK(psd_kontor_stock_set(&z, 15, 17, PSD_WORD_MAX + 1) == -1);
+    CHECK(PSD_CITY_KONTOR_OFF + 2u * PSD_GOODS_COUNT <= PSD_CITY_STRIDE);
+    memset(z.data, 0, sizeof z.data);
+
     /* 16-Bit-Grenzen (Spiel rechnet mit Vorzeichen) */
     CHECK(psd_ship_good_set(&z, 3, 0, PSD_WORD_MAX) == 0);
     CHECK(psd_ship_good_set(&z, 3, 0, PSD_WORD_MAX + 1) == -1);
